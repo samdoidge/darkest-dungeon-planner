@@ -13,13 +13,27 @@ export function defaultSteamDir(platform = process.platform, home = homedir()) {
 }
 
 // On Mac the game files sit inside the app bundle, not at the install root.
+export function defaultGameInstall(steam = defaultSteamDir()) {
+  return join(steam, 'steamapps', 'common', 'DarkestDungeon');
+}
+
 export function defaultGameDir(steam = defaultSteamDir(), platform = process.platform) {
-  const base = join(steam, 'steamapps', 'common', 'DarkestDungeon');
+  const base = defaultGameInstall(steam);
   return platform === 'darwin' ? join(base, '_osx', 'Darkest.app', 'Contents', 'Resources', 'data') : base;
+}
+
+// Accept either the install folder or the Mac data folder as DD_GAME_DIR.
+export function resolveGameDir(dir, platform = process.platform) {
+  if (platform === 'darwin' && !existsSync(join(dir, 'heroes'))) {
+    const inner = join(dir, '_osx', 'Darkest.app', 'Contents', 'Resources', 'data');
+    if (existsSync(join(inner, 'heroes'))) return inner;
+  }
+  return dir;
 }
 
 const STEAM = process.env.DD_STEAM_DIR ?? defaultSteamDir();
 export const USERDATA = join(STEAM, 'userdata');
+const GAME_INSTALL = defaultGameInstall(STEAM);
 
 // Saves live under a per-account folder. With several Steam accounts, use the one that played last.
 export function findSaveRoot(userdata = USERDATA) {
@@ -29,7 +43,7 @@ export function findSaveRoot(userdata = USERDATA) {
     .map(dir => ({ dir, at: played(dir) })).sort((x, y) => y.at - x.at)[0]?.dir ?? userdata;
 }
 export const SAVE_ROOT = process.env.DD_SAVE_ROOT || findSaveRoot();
-export const GAME_DIR = process.env.DD_GAME_DIR || defaultGameDir(STEAM);
+export const GAME_DIR = resolveGameDir(process.env.DD_GAME_DIR || defaultGameDir(STEAM));
 export const SNAPSHOT_DIR = join(ROOT, 'data');
 
 const inside = (parent, child) => {
@@ -39,7 +53,7 @@ const inside = (parent, child) => {
 
 // Every write in this project goes through here. Game and save folders are read-only.
 export function assertWritable(path, stateDir = STATE_DIR) {
-  if (inside(SAVE_ROOT, path) || inside(USERDATA, path) || inside(GAME_DIR, path)) throw Error(`Refusing to write into a game or save folder: ${path}`);
+  if ([SAVE_ROOT, USERDATA, GAME_DIR, GAME_INSTALL].some(dir => inside(dir, path))) throw Error(`Refusing to write into a game or save folder: ${path}`);
   if (!inside(stateDir, path) && !inside(join(ROOT, 'data'), path)) throw Error(`Refusing to write outside the state folder: ${path}`);
   return path;
 }
