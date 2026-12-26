@@ -125,7 +125,13 @@ test('skills: ideal ones are fine unlearned, impossible ones are not', () => {
   rejects(p => { p.skills.CB.equip = ['mace_bash', 'gods_hand', 'gods_illumination', 'divine_grace']; }, /only 1 of those skills from rank 4/);
   rejects(p => { p.skills.CB.equip = ['judgement', 'dazzling_light', 'gods_comfort', 'mace_bash']; }, /healing skill/);
   const poor = change(w => { w.wallet.gold = 0; });
-  assert.deepEqual(check(() => {}, poor), []); // gold never blocks the ideal set
+  rejects(() => {}, /wallet has 0/, poor); // skill purchases count against the wallet
+});
+test('buildings locked by week cannot be used, and skills wait for the Guild', () => {
+  const early = change(w => { w.week = 1; });
+  rejects(() => {}, /guild unlocks on week 3/, early);
+  rejects(() => {}, /Cloister is unavailable: abbey unlocks on week 2/, early);
+  rejects(() => {}, /the Guild unlocks on week 3; equip only the skills the hero has now/, early);
 });
 test('skills: what to buy comes from the save, the hero level and the Guild', () => {
   const t = planTraining(goodPlan(), world, g), by = slot => Object.fromEntries(t[slot].skills.map(s => [s.id, s]));

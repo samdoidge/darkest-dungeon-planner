@@ -1,7 +1,7 @@
 // Hard rules. The model proposes; this file decides whether the plan may be shown.
-import { clashesWith, DIFFICULTY } from './world.mjs';
+import { BUILDING_UNLOCK_WEEK, clashesWith, DIFFICULTY } from './world.mjs';
 import { POSITIONS } from './state.mjs';
-import { isRealHeal, MAX_SWAPS, reaches, skillSlots, standardSet } from './training.mjs';
+import { isRealHeal, MAX_SWAPS, reaches, skillSlots, standardSet, training } from './training.mjs';
 
 const STRESS_ACTIVITIES = ['meditation', 'prayer', 'flagellation', 'bar', 'gambling', 'brothel'];
 export const ACTIONS = ['treat_quirk', 'treat_disease', 'stress', 'lock', 'upgrade', 'sell', 'positive_quirk'];
@@ -91,7 +91,8 @@ export function validatePlan(plan, world, g) {
     if (other && other !== activity) return err('town', `${h.name} cannot be in two town activities`);
     if (other) return; // same Treatment Ward visit can both lock and remove
     placed.set(h.id, activity);
-    if (a.locked) err('town', `${a.name} is closed this week`);
+    if (a.buildingLocked) err('town', `${a.name} is unavailable: ${a.building} unlocks on week ${a.unlockWeek ?? BUILDING_UNLOCK_WEEK[a.building]}`);
+    else if (a.locked) err('town', `${a.name} is closed this week`);
     else if ((slots[activity] = (slots[activity] ?? 0) + 1) > a.slotsFree) err('town', `${a.name} has only ${a.slotsFree} free slot(s)`);
   };
   const pay = (gold, h) => { const n = Math.round(gold * h.costMultiplier); spent.gold += n; return n; };
@@ -102,6 +103,8 @@ export function validatePlan(plan, world, g) {
       const tree = g.data.trees[a.tree], next = tree?.levels.find(l => !(levels[a.tree] ?? []).includes(l.code));
       if (!tree || tree.instanced) { err('upgrade', `Unknown building upgrade "${a.tree}"`); continue; }
       if (!next) { err('upgrade', `${g.treeName(a.tree)} is already maxed`); continue; }
+      const building = a.tree.split('.')[0], unlockWeek = BUILDING_UNLOCK_WEEK[building];
+      if (world.week != null && unlockWeek && world.week < unlockWeek) { err('upgrade', `${g.treeName(a.tree)} cannot be upgraded yet: ${building} unlocks on week ${unlockWeek}`); continue; }
       if (next.needs.some(([t, c]) => !(levels[t] ?? []).includes(c))) err('upgrade', `${g.treeName(a.tree)} is missing a prerequisite`);
       (levels[a.tree] ??= []).push(next.code);
       if (freeUpgrades > 0) freeUpgrades--; else for (const [c, n] of Object.entries(next.cost)) spent[c] = (spent[c] ?? 0) + n;
@@ -184,8 +187,9 @@ export function validatePlan(plan, world, g) {
   }
   if (party.length === 4) for (const m of partyProblems(party)) err('lineup', m);
 
-  // Ideal skills, learned or not: gold is never a reason to reject them.
-  let heals = false;
+  // When the Guild is open, ideal skills, learned or not. Before that, only skills the hero already has.
+  const guildLocked = world.week != null && world.week < (BUILDING_UNLOCK_WEEK.guild ?? 1);
+  let heals = false, skillsGold = 0;
   POSITIONS.forEach((slot, i) => {
     const h = everyone.get(plan.lineup?.[slot]), rank = 4 - i, pick = plan.skills?.[slot]?.equip;
     if (!h) return;
@@ -194,13 +198,23 @@ export function validatePlan(plan, world, g) {
     if (typeof plan.skills[slot].why !== 'string' || !plan.skills[slot].why.trim()) err('format', `skills.${slot} needs a "why"`);
     const bad = pick.filter(id => !known.some(s => s.id === id));
     if (bad.length) return err('skills', `${h.name} (${h.class}) has no skill ${bad.join(', ')}; choose from ${known.map(s => s.id).join(', ')}`);
-    const standard = standardSet(h.classId, rank), swaps = standard ? pick.filter(id => !standard.includes(id)) : [];
-    if (swaps.length > MAX_SWAPS) err('skills', `${h.name} changes ${swaps.length} skills; start from the standard set (${standard.join(', ')}) and swap at most ${MAX_SWAPS}`);
+    if (guildLocked) {
+      const have = h.skills ?? [];
+      if (have.length !== pick.length || have.some(id => !pick.includes(id)))
+        return err('skills', `${h.name}: the Guild unlocks on week ${BUILDING_UNLOCK_WEEK.guild ?? 1}; equip only the skills the hero has now (${have.join(', ')})`);
+    } else {
+      const standard = standardSet(h.classId, rank), swaps = standard ? pick.filter(id => !standard.includes(id)) : [];
+      if (swaps.length > MAX_SWAPS) err('skills', `${h.name} changes ${swaps.length} skills; start from the standard set (${standard.join(', ')}) and swap at most ${MAX_SWAPS}`);
+    }
     const usable = known.filter(s => pick.includes(s.id) && reaches(s, rank));
-    if (n === 4 && usable.length < 3) err('skills', `${h.name} can use only ${usable.length} of those skills from rank ${rank}; at least 3 must work there (${known.filter(s => reaches(s, rank)).map(s => s.id).join(', ')})`);
+    if (!guildLocked && n === 4 && usable.length < 3) err('skills', `${h.name} can use only ${usable.length} of those skills from rank ${rank}; at least 3 must work there (${known.filter(s => reaches(s, rank)).map(s => s.id).join(', ')})`);
     if (usable.some(isRealHeal)) heals = true;
+    skillsGold += training(h, pick, world, g).gold;
   });
   if (party.length === 4 && !heals && !errors.some(e => e.rule === 'skills')) err('skills', 'Nobody in the lineup has a healing skill equipped that works from their rank');
+  const goldLeft = world.wallet.gold ?? 0;
+  if (skillsGold && spent.gold <= goldLeft && spent.gold + skillsGold > goldLeft)
+    err('wallet', `Plan spends ${spent.gold + skillsGold} gold (${spent.gold} town + ${skillsGold} skills) but the wallet has ${goldLeft}`);
 
   const used = {};
   for (const [slot, list] of Object.entries(plan.trinkets ?? {})) {
