@@ -89,9 +89,10 @@ export function buildWorld({ save, g, state, now = Date.now() }) {
   const { roster, town, quest, estate, upgrades, town_event: ev, game } = save.raw;
   const warnings = [...(g.warnings ?? [])];
   const unknown = new Set();
-  // The log counts every week. The event file only remembers the last week that had an event, one lower in the same week.
+  // The log counts every week. The event file only remembers the last week that had an event, one lower in the same week,
+  // so it is not reliable enough to gate buildings: only the campaign log may.
   const total = asInt(save.raw.campaign_log?.total_weeks), week = total > 0 ? total - 1 : ev ? asInt(ev.last_town_event_week) : null;
-  const unlocked = building => buildingUnlocked(building, week);
+  const unlocked = building => buildingUnlocked(building, total > 0 ? total - 1 : null);
 
   // Purchased buildings: upgrade tree ids are stored as string hashes.
   const bought = {}, heroUpgrades = {};

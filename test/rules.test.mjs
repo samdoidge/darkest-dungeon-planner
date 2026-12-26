@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { legalLineups, partyProblems, slotProblems, validatePlan } from '../src/rules.mjs';
 import { renderPlan } from '../src/render.mjs';
 import { isRealHeal, planTraining, reaches, SKILL_SETS, skillSlots } from '../src/training.mjs';
-import { clashesWith } from '../src/world.mjs';
+import { buildWorld, clashesWith } from '../src/world.mjs';
 import { context, goodPlan } from './helpers.mjs';
 
 const { world, g } = context();
@@ -109,7 +109,7 @@ test('recruits: complete, rated consistently, and the roster must fit', () => {
 });
 test('saved tier wins: Main is never cut', () => rejects(p => p.cut.push({ id: 'h56', reason: 'x' }), /Main/));
 test('malformed plans are reported, not thrown', () => {
-  for (const bad of [null, [], 'x', {}, { ...goodPlan(), recruits: [null] }, { ...goodPlan(), lineup: 'x' }, { ...goodPlan(), trinkets: { CB: 'x' } }, { ...goodPlan(), town_actions: [{ type: 'x' }, { type: 'sell' }, { type: 'treat_quirk' }] }])
+  for (const bad of [null, [], 'x', {}, { ...goodPlan(), recruits: [null] }, { ...goodPlan(), lineup: 'x' }, { ...goodPlan(), trinkets: { CB: 'x' } }, { ...goodPlan(), town_actions: [{ type: 'x' }, { type: 'sell' }, { type: 'treat_quirk' }, { type: 'upgrade', tree: ['guild.cost'], reason: 'x' }] }])
     assert.ok(validatePlan(bad, world, g).errors.length);
 });
 test('mission may be null only when nothing is legal', () => {
@@ -128,7 +128,10 @@ test('skills: ideal ones are fine unlearned, impossible ones are not', () => {
   rejects(() => {}, /wallet has 0/, poor); // skill purchases count against the wallet
 });
 test('buildings locked by week cannot be used, and skills wait for the Guild', () => {
-  const early = change(w => { w.week = 1; });
+  const ctx = context(), save = structuredClone(ctx.save);
+  save.raw.campaign_log = { ...(save.raw.campaign_log ?? {}), total_weeks: 2 };
+  const early = buildWorld({ save, g: ctx.g, state: ctx.state });
+  assert.equal(early.week, 1);
   rejects(() => {}, /guild unlocks on week 3/, early);
   rejects(() => {}, /Cloister is unavailable: abbey unlocks on week 2/, early);
   rejects(() => {}, /the Guild unlocks on week 3; equip only the skills the hero has now/, early);
