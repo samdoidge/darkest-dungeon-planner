@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parsePlan, providerFromEnv } from '../src/agent.mjs';
-import { assertWritable, findSaveRoot, GAME_DIR, ROOT, SAVE_ROOT, USERDATA } from '../src/config.mjs';
+import { assertWritable, defaultGameDir, defaultSteamDir, findSaveRoot, GAME_DIR, ROOT, SAVE_ROOT, USERDATA } from '../src/config.mjs';
 import { readProfile } from '../src/saves.mjs';
 import { SKILL_SETS } from '../src/training.mjs';
 import { blocks, inline } from '../web/format.js';
@@ -20,6 +20,12 @@ test('the save folder is the Steam account that played last', () => {
   account('1', 1000); const latest = account('2', 3000); account('3', 2000);
   assert.equal(findSaveRoot(userdata), latest);
   assert.equal(findSaveRoot(join(userdata, 'missing')), join(userdata, 'missing'));
+});
+test('default Steam and game paths follow the platform', () => {
+  assert.equal(defaultSteamDir('win32', '/home/me'), 'C:\\Program Files (x86)\\Steam');
+  assert.equal(defaultSteamDir('darwin', '/Users/me'), join('/Users/me', 'Library', 'Application Support', 'Steam'));
+  assert.equal(defaultGameDir('/steam', 'win32'), join('/steam', 'steamapps', 'common', 'DarkestDungeon'));
+  assert.equal(defaultGameDir('/steam', 'darwin'), join('/steam', 'steamapps', 'common', 'DarkestDungeon', '_osx', 'Darkest.app', 'Contents', 'Resources', 'data'));
 });
 test('missing saves give a readable error', () => {
   assert.throws(() => readProfile({ root: mkdtempSync(join(tmpdir(), 'dd-empty-')) }), /No Darkest Dungeon saves.*DD_SAVE_ROOT/);

@@ -1,10 +1,24 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const STATE_DIR = process.env.DD_STATE_DIR ? resolve(process.env.DD_STATE_DIR) : join(ROOT, 'state');
-const STEAM = process.env.DD_STEAM_DIR ?? 'C:\\Program Files (x86)\\Steam';
+
+export function defaultSteamDir(platform = process.platform, home = homedir()) {
+  if (platform === 'win32') return 'C:\\Program Files (x86)\\Steam';
+  if (platform === 'darwin') return join(home, 'Library', 'Application Support', 'Steam');
+  return join(home, '.local', 'share', 'Steam');
+}
+
+// On Mac the game files sit inside the app bundle, not at the install root.
+export function defaultGameDir(steam = defaultSteamDir(), platform = process.platform) {
+  const base = join(steam, 'steamapps', 'common', 'DarkestDungeon');
+  return platform === 'darwin' ? join(base, '_osx', 'Darkest.app', 'Contents', 'Resources', 'data') : base;
+}
+
+const STEAM = process.env.DD_STEAM_DIR ?? defaultSteamDir();
 export const USERDATA = join(STEAM, 'userdata');
 
 // Saves live under a per-account folder. With several Steam accounts, use the one that played last.
@@ -15,7 +29,7 @@ export function findSaveRoot(userdata = USERDATA) {
     .map(dir => ({ dir, at: played(dir) })).sort((x, y) => y.at - x.at)[0]?.dir ?? userdata;
 }
 export const SAVE_ROOT = process.env.DD_SAVE_ROOT || findSaveRoot();
-export const GAME_DIR = process.env.DD_GAME_DIR || join(STEAM, 'steamapps', 'common', 'DarkestDungeon');
+export const GAME_DIR = process.env.DD_GAME_DIR || defaultGameDir(STEAM);
 export const SNAPSHOT_DIR = join(ROOT, 'data');
 
 const inside = (parent, child) => {
